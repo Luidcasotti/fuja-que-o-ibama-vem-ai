@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>Corrida do Ouro: Player vs IA Inteligente</title>
+    <style>
+        body { background: #382c1a; color: white; display: flex; flex-direction: column; align-items: center; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        canvas { border: 6px solid #5d4037; background: #8bc34a; border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,0.8); }
+        .ui { margin: 15px; text-align: center; background: rgba(0,0,0,0.6); padding: 15px; border-radius: 10px; border: 2px solid #ffc107; }
+        .status { font-size: 20px; font-weight: bold; color: #ffeb3b; }
+        .win { color: #4caf50; font-size: 24px; animation: blink 0.5s infinite; }
+        .lose { color: #f44336; font-size: 24px; animation: blink 0.5s infinite; }
+        @keyframes blink { 0% { opacity: 1; } 50% { opacity: 0; } }
+    </style>
+</head>
+<body>
+
+    <div class="ui">
+        <h1>🏆 Corrida pelo Ouro!</h1>
+        <p>Garimpeiro (🤠) até a Mina de ouro (💰). Chegue ANTES do IBAMA (🚓)!</p>
+        <div id="status" class="status">A corrida começou!</div>
+    </div>
+
+    <canvas id="mapa" width="800" height="600"></canvas>
+
+<script>
+    const canvas = document.getElementById("mapa");
+    const ctx = canvas.getContext("2d");
+    const statusText = document.getElementById("status");
+
+    const TILE = 50;
+    const GRID_W = 16;
+    const GRID_H = 12;
+
+    let map = [];
+    let player, enemy, goal;
+    let gameOver = false;
+
+    // FUNÇÃO PARA GERAR MAPAS NOVOS
+    function gerarMapa() {
+        map = [];
+        for (let y = 0; y < GRID_H; y++) {
+            map[y] = [];
+            for (let x = 0; x < GRID_W; x++) {
+                // Paredes externas
+                if (x === 0 || x === GRID_W - 1 || y === 0 || y === GRID_H - 1) {
+                    map[y][x] = 1;
+                } else {
+                    // 20% de chance de criar uma árvore/obstáculo
+                    map[y][x] = Math.random() < 0.20 ? 1 : 0;
+                }
+            }
+        }
+
+        // Definir posições iniciais
+        player = { x: 1, y: 1 };
+        enemy = { x: 14, y: 10 };
+        goal = { x: Math.floor(Math.random() * 10) + 3, y: Math.floor(Math.random() * 8) + 2 };
+
+        // Limpar o caminho onde o player, inimigo e ouro estão
+        map[player.y][player.x] = 0;
+        map[enemy.y][enemy.x] = 0;
+        map[goal.y][goal.x] = 2; // Tesouro
+
+        gameOver = false;
+        statusText.innerHTML = "A corrida começou!";
+        statusText.className = "status";
+        draw();
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        for (let y = 0; y < GRID_H; y++) {
+            for (let x = 0; x < GRID_W; x++) {
+                if (map[y][x] === 1) {
+                    ctx.fillStyle = "#1b5e20";
+                    ctx.fillRect(x * TILE + 2, y * TILE + 2, TILE - 4, TILE - 4);
+                } else {
+                    ctx.fillStyle = "#aed581";
+                    ctx.fillRect(x * TILE, y * TILE, TILE, TILE);
+                }
+            }
+        }
+        ctx.font = "45px Arial";
+        ctx.fillText("💰", goal.x * TILE + 2, goal.y * TILE + 42);
+        ctx.fillText("🚓", enemy.x * TILE + 2, enemy.y * TILE + 42);
+        ctx.fillText("🤠", player.x * TILE + 2, player.y * TILE + 42);
+    }
+
+    function findPath(start, target) {
+        let openList = [{...start, g:0, h:0, f:0, parent:null}];
+        let closedList = [];
+        const getHeuristic = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+
+        while (openList.length > 0) {
+            let currentNode = openList.reduce((lowest, node) => node.f < lowest.f ? node : lowest);
+            if (currentNode.x === target.x && currentNode.y === target.y) {
+                let path = [];
+                while (currentNode.parent) { path.push(currentNode); currentNode = currentNode.parent; }
+                return path.reverse();
+            }
+            openList.splice(openList.indexOf(currentNode), 1);
+            closedList.push(currentNode);
+
+            let neighbors = [
+                {x: currentNode.x+1, y: currentNode.y}, {x: currentNode.x-1, y: currentNode.y},
+                {x: currentNode.x, y: currentNode.y+1}, {x: currentNode.x, y: currentNode.y-1}
+            ];
+
+            for (let neighbor of neighbors) {
+                if (neighbor.x < 0 || neighbor.x >= GRID_W || neighbor.y < 0 || neighbor.y >= GRID_H || map[neighbor.y][neighbor.x] === 1) continue;
+                if (closedList.some(node => node.x === neighbor.x && node.y === neighbor.y)) continue;
+
+                let tentativeG = currentNode.g + 1;
+                let existingOpen = openList.find(node => node.x === neighbor.x && node.y === neighbor.y);
+                if (!existingOpen || tentativeG < existingOpen.g) {
+                    neighbor.g = tentativeG;
+                    neighbor.h = getHeuristic(neighbor, target);
+                    neighbor.f = neighbor.g + neighbor.h;
+                    neighbor.parent = currentNode;
+                    if (!existingOpen) openList.push(neighbor);
+                }
+            }
+        }
+        return [];
+    }
+
+    function moveEnemy() {
+        if (gameOver) return;
+        let path = findPath({ x: enemy.x, y: enemy.y }, goal);
+        if (path.length > 0) {
+            enemy.x = path[0].x;
+            enemy.y = path[0].y;
+            checkVictory();
+            draw();
+        }
+    }
+
+    function checkVictory() {
+        if (player.x === goal.x && player.y === goal.y) {
+            statusText.innerHTML = "🏆 PARABÉNS! VOCÊ VENCEU O IBAMA!";
+            statusText.className = "status win";
+            finalizarFase();
+        } else if (enemy.x === goal.x && enemy.y === goal.y) {
+            statusText.innerHTML = "❌ GAME OVER! O IBAMA CHEGOU PRIMEIRO!";
+            statusText.className = "status lose";
+            finalizarFase();
+        }
+    }
+
+    function finalizarFase() {
+        gameOver = true;
+        // Espera 1.5 segundos e gera um novo mapa
+        setTimeout(gerarMapa, 1500);
+    }
+
+    window.addEventListener("keydown", (e) => {
+        if (gameOver) return;
+        let next = { x: player.x, y: player.y };
+        if (e.key === "ArrowUp") next.y--;
+        if (e.key === "ArrowDown") next.y++;
+        if (e.key === "ArrowLeft") next.x--;
+        if (e.key === "ArrowRight") next.x++;
+
+        if (next.y >= 0 && next.y < GRID_H && next.x >= 0 && next.x < GRID_W && map[next.y][next.x] !== 1) {
+            player = next;
+            checkVictory();
+            draw();
+        }
+    });
+
+    setInterval(moveEnemy, 700);
+    gerarMapa(); // Gera o primeiro mapa ao carregar
+</script>
+</body>
+</html>
